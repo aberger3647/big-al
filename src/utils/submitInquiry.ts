@@ -11,28 +11,72 @@ export interface InquiryPayload {
   interests: string;
   message: string;
   "bot-field": string;
+  challenge: string;
+}
+
+interface InquiryChallengeResult {
+  challenge?: string;
+  error?: string;
+}
+
+const getFunctionConfig = () => {
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+  return {
+    anonKey,
+    endpoint: baseUrl
+      ? `${baseUrl.replace(/\/$/, "")}/functions/v1/submit-inquiry`
+      : undefined,
+  };
+};
+
+const authHeaders = (anonKey: string | undefined): Record<string, string> =>
+  anonKey ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` } : {};
+
+export async function getInquiryChallenge(): Promise<InquiryChallengeResult> {
+  const { anonKey, endpoint } = getFunctionConfig();
+  if (!endpoint) {
+    console.error("getInquiryChallenge: VITE_SUPABASE_URL is not set");
+    return { error: "Form is not configured" };
+  }
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "GET",
+      headers: authHeaders(anonKey),
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => null);
+
+    if (response.ok && typeof data?.challenge === "string") {
+      return { challenge: data.challenge };
+    }
+
+    return { error: data?.error ?? "Could not prepare form" };
+  } catch (err) {
+    console.error("getInquiryChallenge error:", err);
+    return { error: "Network error" };
+  }
 }
 
 export async function submitInquiry(
   payload: InquiryPayload,
 ): Promise<{ success: boolean; error?: string }> {
-  const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  if (!baseUrl) {
+  const { anonKey, endpoint } = getFunctionConfig();
+  if (!endpoint) {
     console.error("submitInquiry: VITE_SUPABASE_URL is not set");
     return { success: false, error: "Form is not configured" };
   }
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
   try {
-    const response = await fetch(`${baseUrl}/functions/v1/submit-inquiry`, {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         // Sent when available so the request also satisfies an API gateway that
         // requires an apikey; harmless when the function is fully public.
-        ...(anonKey
-          ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` }
-          : {}),
+        ...authHeaders(anonKey),
       },
       body: JSON.stringify(payload),
     });

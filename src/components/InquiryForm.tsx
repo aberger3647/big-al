@@ -1,6 +1,9 @@
 import { useForm } from "react-hook-form";
-import { useState } from "react";
-import { submitInquiry } from "../utils/submitInquiry";
+import { useEffect, useState } from "react";
+import {
+  getInquiryChallenge,
+  submitInquiry,
+} from "../utils/submitInquiry";
 
 // TypeScript interfaces
 interface FormData {
@@ -36,6 +39,42 @@ export const InquiryForm = () => {
   const [submitStatus, setSubmitStatus] = useState<
     "submitting" | "success" | "error" | ""
   >("");
+  const [challenge, setChallenge] = useState("");
+  const [challengeStatus, setChallengeStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+
+  useEffect(() => {
+    let ignore = false;
+
+    void getInquiryChallenge().then((result) => {
+      if (ignore) return;
+
+      if (result.challenge) {
+        setChallenge(result.challenge);
+        setChallengeStatus("ready");
+      } else {
+        setChallengeStatus("error");
+      }
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const retryChallenge = async () => {
+    setChallengeStatus("loading");
+    const result = await getInquiryChallenge();
+
+    if (result.challenge) {
+      setChallenge(result.challenge);
+      setChallengeStatus("ready");
+    } else {
+      setChallenge("");
+      setChallengeStatus("error");
+    }
+  };
 
   const onSubmit = async (data: FormData) => {
     // Honeypot: a real user never fills this; pretend success and bail.
@@ -47,6 +86,10 @@ export const InquiryForm = () => {
     }
 
     try {
+      if (!challenge) {
+        throw new Error("Form is not ready");
+      }
+
       setSubmitStatus("submitting");
 
       // Convert checkbox arrays to comma-separated strings with proper type handling
@@ -101,6 +144,7 @@ export const InquiryForm = () => {
         interests,
         message: data.message || "",
         "bot-field": "",
+        challenge,
       });
 
       if (result.success) {
@@ -403,21 +447,49 @@ export const InquiryForm = () => {
           <div className="flex justify-center my-6">
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || challengeStatus !== "ready"}
+              aria-busy={isSubmitting}
               className="border border-solid py-2 px-4 rounded-md bg-brand-yellow hover:bg-brand-yellow-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isSubmitting ? "Joining..." : "Join the Waitlist"}
+              {challengeStatus === "loading"
+                ? "Preparing form..."
+                : isSubmitting
+                ? "Joining..."
+                : "Join the Waitlist"}
             </button>
             </div>
 
             {/* Status Messages */}
+            {challengeStatus === "error" && (
+              <div
+                className="bg-red-100 border border-black text-red-700 px-4 py-3"
+                role="alert"
+              >
+                The form could not be prepared. Please{" "}
+                <button
+                  type="button"
+                  className="underline font-bold"
+                  onClick={() => void retryChallenge()}
+                >
+                  try again
+                </button>
+                .
+              </div>
+            )}
             {submitStatus === "success" && (
-              <div className="bg-brand-teal-200 border border-black text-brand-teal-700 px-4 py-3">
+              <div
+                className="bg-brand-teal-200 border border-black text-brand-teal-700 px-4 py-3"
+                role="status"
+                aria-live="polite"
+              >
                 You're on the list! I'll reach out as soon as a spot opens.
               </div>
             )}
             {submitStatus === "error" && (
-              <div className="bg-red-100 border border-black text-red-700 px-4 py-3">
+              <div
+                className="bg-red-100 border border-black text-red-700 px-4 py-3"
+                role="alert"
+              >
                 There was an error submitting your form. Please try again.
               </div>
             )}
